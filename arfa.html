@@ -26,7 +26,8 @@ const hint=document.getElementById('hint');
 const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 let img,W,H,dpr,cols,rows,cw,ch,ox,oy,N;
-let X,Y,L,R,G,B,BASE,DELAY,JIT,COL;
+let X,Y,L,R,G,B,BASE,DELAY,JIT,COL,SX,SY,SW;
+const FLY=1700; // ms each character spends flying in from off-screen
 let start=0,ptr={x:-9999,y:-9999,on:false,t:0},waves=[];
 
 function setup(){
@@ -45,6 +46,8 @@ function setup(){
   N=cols*rows;X=new Float32Array(N);Y=new Float32Array(N);L=new Float32Array(N);
   R=new Uint8Array(N);G=new Uint8Array(N);B=new Uint8Array(N);BASE=new Uint8Array(N);
   DELAY=new Float32Array(N);JIT=new Int8Array(N);COL=new Array(N);
+  SX=new Float32Array(N);SY=new Float32Array(N);SW=new Float32Array(N);
+  const far=Math.hypot(W,H)*0.6;
   for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
     const i=y*cols+x,k=i*4;let r=d[k],gg=d[k+1],b=d[k+2];
     // vignette pulls the bright wall at the edges down, keeps the face lit
@@ -57,13 +60,17 @@ function setup(){
     L[i]=lum;X[i]=ox+x*cw;Y[i]=oy+y*ch;
     BASE[i]=Math.min(RAMP.length-1,Math.floor(lum*RAMP.length));
     COL[i]=`rgb(${R[i]},${G[i]},${B[i]})`;
-    // reveal: top-to-bottom sweep with a ragged edge
-    DELAY[i]=(y/rows)*1900+(x/cols)*260+Math.random()*420;
+    // fly-in: each character starts somewhere beyond the screen edge, on a random side,
+    // and spirals a little as it travels to its place
+    const ang=Math.random()*Math.PI*2,dist=far*(1+Math.random()*0.6);
+    SX[i]=W/2+Math.cos(ang)*dist-X[i];SY[i]=H/2+Math.sin(ang)*dist-Y[i];
+    SW[i]=(Math.random()-.5)*1.6;
+    DELAY[i]=Math.pow(Math.random(),1.4)*1800;
   }
   ctx.font=`700 ${ch*0.98}px "JetBrains Mono",ui-monospace,monospace`;ctx.textBaseline='top';
 }
 
-function replay(){start=performance.now();waves=[];hint.classList.remove('on');setTimeout(()=>hint.classList.add('on'),3200)}
+function replay(){start=performance.now();waves=[];hint.classList.remove('on');setTimeout(()=>hint.classList.add('on'),3800)}
 
 function frame(now){
   const t=now-start;
@@ -78,12 +85,15 @@ function frame(now){
   const RAD=Math.max(60,Math.min(W,H)*0.14);
   for(let i=0;i<N;i++){
     const e=t-DELAY[i];if(e<0)continue;
-    let idx=BASE[i];if(idx===0&&e>500)continue;
-    let x=X[i],y=Y[i],boost=0,chr,col=COL[i];
-    if(e<480&&!reduce){ // decoding: random glyphs flashing lime before they settle
-      chr=GLITCH[(Math.random()*GLITCH.length)|0];
-      const a=1-e/480;ctx.fillStyle=`rgba(${184*a+R[i]*(1-a)|0},${245*a+G[i]*(1-a)|0},${58*a+B[i]*(1-a)|0},${.35+.65*(1-a)})`;
-      ctx.fillText(chr,x,y);continue;
+    let idx=BASE[i];if(idx===0)continue;
+    let x=X[i],y=Y[i],boost=0,col=COL[i];
+    if(e<FLY&&!reduce){ // flying in from outside the screen
+      const p=e/FLY,rem=Math.pow(1-p,4); // ease-out: fast from afar, gentle landing
+      const a=SW[i]*rem,c=Math.cos(a),s=Math.sin(a);
+      x+=(SX[i]*c-SY[i]*s)*rem;y+=(SX[i]*s+SY[i]*c)*rem;
+      const w=rem*0.7; // glow toward lime while far, true colour on landing
+      ctx.fillStyle=`rgba(${R[i]+(184-R[i])*w|0},${G[i]+(245-G[i])*w|0},${B[i]+(58-B[i])*w|0},${.45+.55*p})`;
+      ctx.fillText(rem>0.04?'•':RAMP[idx],x,y);continue;
     }
     if(JIT[i]){idx=Math.max(1,Math.min(RAMP.length-1,idx+JIT[i]));if(Math.random()<.08)JIT[i]=0}
     // pointer ripple
